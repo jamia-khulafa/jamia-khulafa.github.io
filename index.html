@@ -172,14 +172,145 @@ footer p{margin:3px 0}
   <p>© جامعہ کے جملہ حقوق محفوظ ہیں۔</p>
 </footer>
 <script>
+
+<script>
 const SUPABASE_URL = "https://kgcrmcaaurifrezsbufq.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_YuLbhX9IZGeinDPY_TcKg_6xtoPtvx";
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-function textLines(value){
-  if(Array.isArray(value)) return value.map(x => typeof x === "string" ? x : [x?.title,x?.name,x?.text].filter(Boolean).join(" — ")).filter(Boolean).join("\n");
-  return String(value ?? "");
+
+const sb = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_PUBLISHABLE_KEY
+);
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({
+  "&":"&amp;",
+  "<":"&lt;",
+  ">":"&gt;",
+  '"':"&quot;",
+  "'":"&#39;"
+}[c]));
+
+function safeMapUrl(value) {
+  try {
+    const u = new URL(value);
+    const allowedHosts = [
+      "google.com",
+      "www.google.com",
+      "maps.google.com",
+      "maps.app.goo.gl"
+    ];
+    return u.protocol === "https:" &&
+      allowedHosts.includes(u.hostname) ? u.href : null;
+  } catch {
+    return null;
+  }
 }
+
+async function loadSiteContent() {
+  try {
+    const { data, error } = await sb
+      .from("site_content")
+      .select("content")
+      .eq("id", "main")
+      .maybeSingle();
+
+    if (error) {
+      console.error("Supabase Error:", error.message);
+      return;
+    }
+
+    if (!data || !data.content) {
+      console.warn("Supabase میں ویب سائٹ کا مواد موجود نہیں۔");
+      return;
+    }
+
+    const c = data.content;
+
+    // اساتذہ
+    if (Array.isArray(c.teachers)) {
+      document.getElementById("teacherItems").innerHTML =
+        c.teachers.map(t => `
+          <div class="item">
+            <h3>${esc(t.name)}</h3>
+            <p>مضمون: ${esc(t.subject)}</p>
+          </div>
+        `).join("");
+    }
+
+    // گیلری
+    if (Array.isArray(c.gallery)) {
+      document.getElementById("galleryItems").innerHTML =
+        c.gallery.map(g => `
+          <div class="item">
+            <img src="${esc(g.url)}"
+                 alt="${esc(g.caption)}"
+                 loading="lazy">
+            <p>${esc(g.caption)}</p>
+          </div>
+        `).join("");
+    }
+
+    // داخلہ
+    if (typeof c.admission === "string") {
+      document.getElementById("admissionText").innerHTML =
+        esc(c.admission).replace(/\n/g, "<br>");
+    }
+
+    // نتائج
+    if (typeof c.results === "string") {
+      document.getElementById("resultsText").innerHTML =
+        esc(c.results).replace(/\n/g, "<br>");
+    }
+
+    // رابطہ
+    if (c.contact) {
+      document.getElementById("contactAddress").textContent =
+        c.contact.address || "";
+
+      document.getElementById("contactPhone").textContent =
+        c.contact.phone || "";
+
+      const mapUrl = safeMapUrl(c.contact.map || "");
+      if (mapUrl) {
+        document.getElementById("mapLink").href = mapUrl;
+      }
+    }
+
+    console.log("ویب سائٹ کا مواد اپڈیٹ ہو گیا۔");
+
+  } catch (e) {
+    console.error("مواد لوڈ نہیں ہو سکا:", e);
+  }
+}
+
+// پہلی مرتبہ ویب سائٹ کھلنے پر مواد لوڈ کریں
+loadSiteContent();
+
+// ہر 30 سیکنڈ بعد تازہ مواد حاصل کریں
+setInterval(loadSiteContent, 30000);
+
+// Supabase Realtime: تبدیلی ہوتے ہی مواد دوبارہ لوڈ کریں
+const contentChannel = sb
+  .channel("public-site-content")
+  .on(
+    "postgres_changes",
+    {
+      event: "*",
+      schema: "public",
+      table: "site_content",
+      filter: "id=eq.main"
+    },
+    () => {
+      loadSiteContent();
+    }
+  )
+  .subscribe(status => {
+    console.log("Realtime status:", status);
+  });
+</script>
+</body>
+</html>
+
 function imageUrl(value){
   const url=String(value ?? "").trim();
   if(!url) return "";
